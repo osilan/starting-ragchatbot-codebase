@@ -1,18 +1,19 @@
-import pytest
-from unittest.mock import Mock, MagicMock
-from typing import List, Dict, Any, Optional
-import sys
 import os
+import sys
+from typing import Any, Dict, List, Optional
+from unittest.mock import MagicMock, Mock
+
+import pytest
 
 # Add parent directory to path so we can import backend modules
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vector_store import VectorStore, SearchResults
-from search_tools import CourseSearchTool, ToolManager
 from ai_generator import AIGenerator
-from rag_system import RAGSystem
-from models import Course, Lesson, CourseChunk
 from config import Config
+from models import Course, CourseChunk, Lesson
+from rag_system import RAGSystem
+from search_tools import CourseSearchTool, ToolManager
+from vector_store import SearchResults, VectorStore
 
 
 # Sample test data
@@ -27,14 +28,14 @@ def sample_course():
             Lesson(
                 lesson_number=1,
                 title="Introduction",
-                lesson_link="https://learn.deeplearning.ai/courses/building-toward-computer-use-with-anthropic/lesson/a6k0z/introduction"
+                lesson_link="https://learn.deeplearning.ai/courses/building-toward-computer-use-with-anthropic/lesson/a6k0z/introduction",
             ),
             Lesson(
                 lesson_number=2,
                 title="Building Agents",
-                lesson_link="https://learn.deeplearning.ai/courses/building-toward-computer-use-with-anthropic/lesson/abc123/building-agents"
-            )
-        ]
+                lesson_link="https://learn.deeplearning.ai/courses/building-toward-computer-use-with-anthropic/lesson/abc123/building-agents",
+            ),
+        ],
     )
 
 
@@ -44,32 +45,28 @@ def sample_search_results():
     return SearchResults(
         documents=[
             "Welcome to Building Toward Computer Use with Anthropic. Built in partnership with Anthropic and taught by Colt Steele.",
-            "That is, it can look at the screen, a computer usually running in a virtual machine, take a screenshot and generate mouse clicks."
+            "That is, it can look at the screen, a computer usually running in a virtual machine, take a screenshot and generate mouse clicks.",
         ],
         metadata=[
             {
                 "course_title": "Building Towards Computer Use with Anthropic",
                 "lesson_number": 1,
-                "chunk_index": 0
+                "chunk_index": 0,
             },
             {
-                "course_title": "Building Towards Computer Use with Anthropic", 
+                "course_title": "Building Towards Computer Use with Anthropic",
                 "lesson_number": 1,
-                "chunk_index": 1
-            }
+                "chunk_index": 1,
+            },
         ],
-        distances=[0.2, 0.3]
+        distances=[0.2, 0.3],
     )
 
 
 @pytest.fixture
 def empty_search_results():
     """Empty search results for testing"""
-    return SearchResults(
-        documents=[],
-        metadata=[],
-        distances=[]
-    )
+    return SearchResults(documents=[], metadata=[], distances=[])
 
 
 @pytest.fixture
@@ -84,8 +81,10 @@ def mock_vector_store():
     mock = Mock(spec=VectorStore)
     mock.search.return_value = SearchResults(
         documents=["Sample content from course"],
-        metadata=[{"course_title": "Test Course", "lesson_number": 1, "chunk_index": 0}],
-        distances=[0.1]
+        metadata=[
+            {"course_title": "Test Course", "lesson_number": 1, "chunk_index": 0}
+        ],
+        distances=[0.1],
     )
     mock.get_lesson_link.return_value = "https://example.com/lesson/1"
     mock._resolve_course_name.return_value = "Test Course"
@@ -145,30 +144,37 @@ def test_config():
 def mock_rag_system():
     """Mock RAG system for end-to-end testing"""
     mock = Mock(spec=RAGSystem)
-    mock.query.return_value = ("Test response", [{"title": "Test Course", "link": "http://example.com"}])
+    mock.query.return_value = (
+        "Test response",
+        [{"title": "Test Course", "link": "http://example.com"}],
+    )
     return mock
 
 
 # Utility functions for creating test data
-def create_mock_search_results(documents: List[str], 
-                             course_title: str = "Test Course",
-                             lesson_numbers: List[int] = None) -> SearchResults:
+def create_mock_search_results(
+    documents: List[str],
+    course_title: str = "Test Course",
+    lesson_numbers: List[int] = None,
+) -> SearchResults:
     """Helper function to create mock search results"""
     if lesson_numbers is None:
         lesson_numbers = [1] * len(documents)
-    
+
     metadata = []
     for i, lesson_num in enumerate(lesson_numbers):
-        metadata.append({
-            "course_title": course_title,
-            "lesson_number": lesson_num,
-            "chunk_index": i
-        })
-    
+        metadata.append(
+            {
+                "course_title": course_title,
+                "lesson_number": lesson_num,
+                "chunk_index": i,
+            }
+        )
+
     return SearchResults(
         documents=documents,
         metadata=metadata,
-        distances=[0.1 + i * 0.1 for i in range(len(documents))]
+        distances=[0.1 + i * 0.1 for i in range(len(documents))],
     )
 
 
@@ -176,13 +182,13 @@ def create_anthropic_tool_response(tool_name: str, **tool_inputs):
     """Helper function to create mock Anthropic tool response"""
     mock_response = Mock()
     mock_response.stop_reason = "tool_use"
-    
+
     mock_tool_block = Mock()
-    mock_tool_block.type = "tool_use" 
+    mock_tool_block.type = "tool_use"
     mock_tool_block.name = tool_name
     mock_tool_block.id = "tool_call_123"
     mock_tool_block.input = tool_inputs
-    
+
     mock_response.content = [mock_tool_block]
     return mock_response
 
