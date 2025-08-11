@@ -88,7 +88,7 @@ class CourseSearchTool(Tool):
     def _format_results(self, results: SearchResults) -> str:
         """Format search results with course and lesson context"""
         formatted = []
-        sources = []  # Track sources for the UI
+        sources = []  # Track sources for the UI (now with links)
         
         for doc, meta in zip(results.documents, results.metadata):
             course_title = meta.get('course_title', 'unknown')
@@ -100,10 +100,21 @@ class CourseSearchTool(Tool):
                 header += f" - Lesson {lesson_num}"
             header += "]"
             
-            # Track source for the UI
-            source = course_title
+            # Track source for the UI with link if available
+            source_title = course_title
             if lesson_num is not None:
-                source += f" - Lesson {lesson_num}"
+                source_title += f" - Lesson {lesson_num}"
+            
+            # Try to get lesson link
+            lesson_link = None
+            if lesson_num is not None:
+                lesson_link = self.store.get_lesson_link(course_title, lesson_num)
+            
+            # Create source object with title and optional link
+            source = {
+                "title": source_title,
+                "link": lesson_link
+            }
             sources.append(source)
             
             formatted.append(f"{header}\n{doc}")
@@ -112,6 +123,79 @@ class CourseSearchTool(Tool):
         self.last_sources = sources
         
         return "\n\n".join(formatted)
+
+class CourseOutlineTool(Tool):
+    """Tool for getting course outline with title, link, and complete lesson list"""
+    
+    def __init__(self, vector_store: VectorStore):
+        self.store = vector_store
+        self.last_sources = []
+    
+    def get_tool_definition(self) -> Dict[str, Any]:
+        return {
+            "name": "get_course_outline",
+            "description": "Get complete course outline including title, link, and all lessons for a specific course",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "course_title": {
+                        "type": "string",
+                        "description": "Course title (partial matches work, e.g. 'MCP', 'Introduction')"
+                    }
+                },
+                "required": ["course_title"]
+            }
+        }
+    
+    def execute(self, course_title: str) -> str:
+        """
+        Execute the course outline tool with given course title.
+        
+        Args:
+            course_title: Course title to get outline for
+            
+        Returns:
+            Formatted course outline or error message
+        """
+        # Resolve course name using vector search
+        course_title_resolved = self.store._resolve_course_name(course_title)
+        if not course_title_resolved:
+            return f"No course found matching '{course_title}'"
+        
+        # Get all courses metadata
+        all_courses = self.store.get_all_courses_metadata()
+        course_data = None
+        for course in all_courses:
+            if course.get('title') == course_title_resolved:
+                course_data = course
+                break
+        
+        if not course_data:
+            return f"Course metadata not found for '{course_title_resolved}'"
+        
+        # Extract course information
+        course_link = course_data.get('course_link', 'No link available')
+        lessons = course_data.get('lessons', [])
+        
+        # Format the response
+        formatted_result = f"**Course Title:** {course_title_resolved}\n"
+        formatted_result += f"**Course Link:** {course_link}\n"
+        formatted_result += f"**Number of Lessons:** {len(lessons)}\n\n"
+        formatted_result += "**Lessons:**\n"
+        
+        for lesson in lessons:
+            lesson_num = lesson.get('lesson_number', 'N/A')
+            lesson_title = lesson.get('lesson_title', 'Untitled')
+            formatted_result += f"{lesson_num}. {lesson_title}\n"
+        
+        # Track source for the UI
+        source = {
+            "title": f"{course_title_resolved} - Course Outline",
+            "link": course_link
+        }
+        self.last_sources = [source]
+        
+        return formatted_result
 
 class ToolManager:
     """Manages available tools for the AI"""
