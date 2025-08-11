@@ -76,13 +76,15 @@ function setTheme(theme) {
     // Save theme preference to localStorage
     localStorage.setItem('theme', theme);
     
-    // Update accessibility attributes based on current theme
-    if (theme === 'light') {
-        themeToggle.setAttribute('aria-label', 'Switch to dark theme');
-        themeToggle.setAttribute('title', 'Switch to dark theme');
-    } else {
-        themeToggle.setAttribute('aria-label', 'Switch to light theme');
-        themeToggle.setAttribute('title', 'Switch to light theme');
+    // Update accessibility attributes based on current theme (only if themeToggle is initialized)
+    if (themeToggle) {
+        if (theme === 'light') {
+            themeToggle.setAttribute('aria-label', 'Switch to dark theme');
+            themeToggle.setAttribute('title', 'Switch to dark theme');
+        } else {
+            themeToggle.setAttribute('aria-label', 'Switch to light theme');
+            themeToggle.setAttribute('title', 'Switch to light theme');
+        }
     }
 }
 
