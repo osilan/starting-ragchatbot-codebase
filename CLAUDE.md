@@ -24,6 +24,24 @@ uv sync
 echo "ANTHROPIC_API_KEY=your_key_here" > .env
 ```
 
+### Code Quality & Formatting
+```bash
+# Format code with Black and isort
+./scripts/format.sh
+
+# Run linting checks (flake8, mypy)
+./scripts/lint.sh
+
+# Full quality pipeline (format + lint + test)
+./scripts/quality-check.sh
+
+# Manual commands
+uv run black .           # Format with Black
+uv run isort .           # Sort imports
+uv run flake8 backend/   # Lint with flake8
+uv run mypy backend/     # Type checking
+```
+
 ### Dependency Management
 **IMPORTANT**: Always use `uv` for all dependency management tasks:
 - Install dependencies: `uv sync`
