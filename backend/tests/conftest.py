@@ -3,6 +3,9 @@ from unittest.mock import Mock, MagicMock
 from typing import List, Dict, Any, Optional
 import sys
 import os
+import tempfile
+import shutil
+from fastapi.testclient import TestClient
 
 # Add parent directory to path so we can import backend modules
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -201,3 +204,153 @@ def cleanup_test_db():
     yield
     # Cleanup code would go here if needed
     pass
+
+
+# API Testing Fixtures
+
+@pytest.fixture
+def test_app():
+    """Create a FastAPI test app with mocked dependencies"""
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+    from pydantic import BaseModel
+    from typing import List, Optional
+    
+    # Create test app without static file mounting
+    app = FastAPI(title="Test RAG System")
+    
+    # Add CORS middleware
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    
+    # Pydantic models (same as main app)
+    class QueryRequest(BaseModel):
+        query: str
+        session_id: Optional[str] = None
+    
+    class Source(BaseModel):
+        title: str
+        link: Optional[str] = None
+    
+    class QueryResponse(BaseModel):
+        answer: str
+        sources: List[Source]
+        session_id: str
+    
+    class CourseStats(BaseModel):
+        total_courses: int
+        course_titles: List[str]
+    
+    # Mock RAG system for testing
+    mock_rag = Mock()
+    mock_rag.query.return_value = (
+        "Test response from AI", 
+        [{"title": "Test Course", "link": "https://example.com"}]
+    )
+    mock_rag.get_course_analytics.return_value = {
+        "total_courses": 2,
+        "course_titles": ["Test Course 1", "Test Course 2"]
+    }
+    mock_rag.session_manager.create_session.return_value = "test-session-123"
+    
+    # Define API endpoints inline
+    @app.post("/api/query", response_model=QueryResponse)
+    async def query_documents(request: QueryRequest):
+        from fastapi import HTTPException
+        try:
+            session_id = request.session_id
+            if not session_id:
+                session_id = mock_rag.session_manager.create_session()
+            
+            answer, sources = mock_rag.query(request.query, session_id)
+            
+            source_objects = []
+            for source in sources:
+                if isinstance(source, dict) and "title" in source:
+                    source_objects.append(Source(title=source["title"], link=source.get("link")))
+                else:
+                    source_objects.append(Source(title=str(source), link=None))
+            
+            return QueryResponse(
+                answer=answer,
+                sources=source_objects,
+                session_id=session_id
+            )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+    
+    @app.get("/api/courses", response_model=CourseStats)
+    async def get_course_stats():
+        from fastapi import HTTPException
+        try:
+            analytics = mock_rag.get_course_analytics()
+            return CourseStats(
+                total_courses=analytics["total_courses"],
+                course_titles=analytics["course_titles"]
+            )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+    
+    @app.get("/")
+    async def root():
+        return {"message": "RAG System API"}
+    
+    # Store mock_rag in app state for access in tests
+    app.state.mock_rag = mock_rag
+    
+    return app
+
+
+@pytest.fixture
+def test_client(test_app):
+    """FastAPI test client"""
+    return TestClient(test_app)
+
+
+@pytest.fixture
+def temp_directory():
+    """Create a temporary directory for tests"""
+    temp_dir = tempfile.mkdtemp()
+    yield temp_dir
+    shutil.rmtree(temp_dir)
+
+
+@pytest.fixture
+def sample_query_request():
+    """Sample API query request data"""
+    return {
+        "query": "What is computer use with Anthropic?",
+        "session_id": "test-session-456"
+    }
+
+
+@pytest.fixture
+def sample_query_request_no_session():
+    """Sample API query request without session ID"""
+    return {
+        "query": "Tell me about building agents"
+    }
+
+
+@pytest.fixture
+def expected_query_response():
+    """Expected query response structure"""
+    return {
+        "answer": "Test response from AI",
+        "sources": [{"title": "Test Course", "link": "https://example.com"}],
+        "session_id": "test-session-456"
+    }
+
+
+@pytest.fixture
+def expected_course_stats():
+    """Expected course statistics response"""
+    return {
+        "total_courses": 2,
+        "course_titles": ["Test Course 1", "Test Course 2"]
+    }
