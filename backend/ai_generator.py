@@ -10,7 +10,8 @@ class AIGenerator:
 Tool Usage:
 - **Content Search Tool**: Use for questions about specific course content, topics, or detailed educational materials
 - **Course Outline Tool**: Use for questions about course structure, lesson lists, course overviews, or when users ask "what's in this course"
-- **One tool call per query maximum**
+- **Multi-round reasoning**: For complex queries, you may make additional tool calls after analyzing initial results
+- **Sequential search strategy**: Use results from one search to inform follow-up searches when needed
 - Synthesize tool results into accurate, fact-based responses
 - If tools yield no results, state this clearly without offering alternatives
 
@@ -18,6 +19,8 @@ Response Protocol:
 - **General knowledge questions**: Answer using existing knowledge without using tools
 - **Course content questions**: Use content search tool first, then answer
 - **Course outline/structure questions**: Use course outline tool first, then answer
+- **Complex multi-part questions**: Break down into sequential searches as needed
+- **Cross-referencing queries**: First gather specific information, then use it to search for related content
 - **Course outline responses must include**: Course title, course link, number of lessons, and complete lesson list
 - **No meta-commentary**:
  - Provide direct answers only — no reasoning process, search explanations, or question-type analysis
@@ -87,6 +90,116 @@ Provide only the direct answer to what was asked.
         
         # Return direct response
         return response.content[0].text
+    
+    def generate_response_with_sequential_tools(self, query: str,
+                                              conversation_history: Optional[str] = None,
+                                              tools: Optional[List] = None,
+                                              tool_manager=None,
+                                              max_rounds: int = 2) -> str:
+        """
+        Generate AI response with support for sequential tool calling across multiple rounds.
+        
+        Args:
+            query: The user's question or request
+            conversation_history: Previous messages for context
+            tools: Available tools the AI can use
+            tool_manager: Manager to execute tools
+            max_rounds: Maximum number of API rounds (default: 2)
+            
+        Returns:
+            Generated response as string
+        """
+        # Build system content efficiently
+        system_content = (
+            f"{self.SYSTEM_PROMPT}\n\nPrevious conversation:\n{conversation_history}"
+            if conversation_history 
+            else self.SYSTEM_PROMPT
+        )
+        
+        # Initialize message thread
+        messages = [{"role": "user", "content": query}]
+        
+        # Process up to max_rounds
+        for round_num in range(1, max_rounds + 1):
+            # Prepare API call parameters
+            api_params = {
+                **self.base_params,
+                "messages": messages,
+                "system": system_content
+            }
+            
+            # Add tools if available
+            if tools:
+                api_params["tools"] = tools
+                api_params["tool_choice"] = {"type": "auto"}
+            
+            # Get response from Claude
+            response = self.client.messages.create(**api_params)
+            
+            # Add assistant response to message thread
+            messages.append({"role": "assistant", "content": response.content})
+            
+            # Check if tools need to be executed
+            if response.stop_reason == "tool_use" and tool_manager:
+                # Execute tools and add results to message thread
+                tool_results = self._execute_tools_for_round(response, tool_manager)
+                if tool_results:
+                    messages.append({"role": "user", "content": tool_results})
+                
+                # If this was the last round, get final response without tools
+                if round_num == max_rounds:
+                    final_params = {
+                        **self.base_params,
+                        "messages": messages,
+                        "system": system_content
+                    }
+                    final_response = self.client.messages.create(**final_params)
+                    return final_response.content[0].text
+                
+                # Continue to next round
+                continue
+            else:
+                # No tool use, return this response
+                return response.content[0].text
+        
+        # Should not reach here, but return last response as fallback
+        return response.content[0].text
+    
+    def _execute_tools_for_round(self, response, tool_manager):
+        """
+        Execute all tool calls in a response and return results for the conversation thread.
+        
+        Args:
+            response: The API response containing tool use requests
+            tool_manager: Manager to execute tools
+            
+        Returns:
+            List of tool results formatted for conversation thread
+        """
+        tool_results = []
+        
+        for content_block in response.content:
+            if content_block.type == "tool_use":
+                try:
+                    tool_result = tool_manager.execute_tool(
+                        content_block.name, 
+                        **content_block.input
+                    )
+                    
+                    tool_results.append({
+                        "type": "tool_result",
+                        "tool_use_id": content_block.id,
+                        "content": tool_result
+                    })
+                except Exception as e:
+                    # Handle tool execution errors gracefully
+                    tool_results.append({
+                        "type": "tool_result",
+                        "tool_use_id": content_block.id,
+                        "content": f"Error executing tool: {str(e)}"
+                    })
+        
+        return tool_results
     
     def _handle_tool_execution(self, initial_response, base_params: Dict[str, Any], tool_manager):
         """
